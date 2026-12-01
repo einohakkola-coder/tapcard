@@ -193,7 +193,7 @@ async function showHome(){
     if (r.ok) showWrite(r.data.card); else toast(r.data.error || 'Failed');
   };
   $('#newBtn').onclick = add;
-  $('#newName').onkeydown = e => e.key === 'Enter' && add();
+  $('#newName').addEventListener('keydown', e => { if (e.key === 'Enter') add() });
 }
 
 function cardUrl(id){ return location.origin + '/?c=' + id }
