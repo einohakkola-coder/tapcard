@@ -78,13 +78,22 @@ ol{padding-left:20px;color:var(--muted);font-size:14px} ol li{margin:4px 0} ol b
 .center{text-align:center}
 .muted{color:var(--muted)}
 .spin{padding:80px 0;text-align:center;color:var(--muted)}
+.nfc{width:150px;height:150px;margin:10px auto 26px;border-radius:50%;display:grid;place-items:center;position:relative;background:rgba(255,209,102,.08);border:2px solid rgba(255,209,102,.35)}
+.nfc:before,.nfc:after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2px solid rgba(255,209,102,.5);animation:ring 1.8s ease-out infinite}
+.nfc:after{animation-delay:.9s}
+@keyframes ring{from{transform:scale(1);opacity:.9}to{transform:scale(1.6);opacity:0}}
+.nfc svg{width:64px;height:64px;color:var(--accent)}
+.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-10px)}40%,80%{transform:translateX(10px)}}
+.pending{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.warn{color:var(--accent);font-size:13px}
 </style>
 </head>
 <body>
 <div class="app">
   <header>
     <div class="brand">Tap <b>Terminal</b></div>
-    <button class="link" id="homeBtn" onclick="go()">All cards</button>
+    <button class="link" id="homeBtn" onclick="go()">Terminal</button>
   </header>
   <main id="view"><div class="spin">Loading…</div></main>
 </div>
@@ -102,15 +111,26 @@ const store = {
   del(k){ try { localStorage.removeItem(k) } catch {} }
 };
 let pin = store.get('pin') || '';
+const PENDING_MS = 3 * 60 * 1000;   // a started payment waits 3 min for a card tap
 
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800) }
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-pin': pin, ...(opts.headers||{}) } });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { store.del('pin'); pin=''; showPin(); throw new Error('pin'); }
+  if (res.status === 401) { store.del('pin'); pin=''; showTerminalPin(); throw new Error('pin'); }
   return { ok: res.ok, status: res.status, data };
 }
+
+/* ---------- pending payment (shared between tabs via localStorage) ---------- */
+function getPending(){
+  try { const p = JSON.parse(store.get('pending')); return p && p.expires > Date.now() ? p : null } catch { return null }
+}
+function setPending(type, amount){
+  const p = { key: Math.random().toString(36).slice(2), type, amount, expires: Date.now() + PENDING_MS };
+  store.set('pending', JSON.stringify(p)); return p;
+}
+function clearPending(){ store.del('pending') }
 
 /* ---------- sound ---------- */
 let ac;
@@ -129,114 +149,247 @@ function beep(ok) {
   } catch {}
 }
 
+/* ---------- keypad helper ---------- */
+function keypad(okLabel = '✓'){
+  return `<div class="keypad">
+    ${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
+    <button data-k="del">⌫</button><button data-k="0">0</button>
+    <button data-k="ok" style="background:var(--accent);color:#0d0f12;font-weight:700;font-size:${okLabel.length>1?'18px':'26px'}">${okLabel}</button>
+  </div>`;
+}
+function dotsHTML(n){ return n ? '<i></i>'.repeat(n) : '<i class="off"></i>'.repeat(4) }
+// PIN entry: calls onOk(pin) on ✓
+function bindPin(onOk, max = 6){
+  let v = '';
+  const draw = () => $('#dots').innerHTML = dotsHTML(v.length);
+  draw();
+  view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'del') v = v.slice(0,-1);
+    else if (k === 'ok') { if (v.length >= 4) onOk(v, () => { v=''; draw() }); return }
+    else if (v.length < max) v += k;
+    draw();
+  });
+}
+
 /* ---------- routing ---------- */
 function cardId(){ return new URLSearchParams(location.search).get('c') }
 function go(id){ history.pushState(null,'', id ? '/?c='+encodeURIComponent(id) : '/'); route() }
 window.addEventListener('popstate', route);
-function route(){ const id = cardId(); $('#homeBtn').style.visibility = id ? 'visible' : 'hidden'; id ? showCard(id) : showHome() }
+function route(){
+  if (!pin) return showTerminalPin();
+  const id = cardId();
+  $('#homeBtn').style.visibility = 'hidden';
+  if (id) return tapped(id);
+  getPending() ? showWaiting() : showHome();
+}
 
-/* ---------- PIN ---------- */
-function showPin(){
+// The waiting tab hears when another tab (the one the card tap opened) finishes the payment.
+window.addEventListener('storage', e => {
+  if (e.key !== 'result' || cardId()) return;
+  try { const r = JSON.parse(e.newValue); if (r) showResult(r, false) } catch {}
+});
+
+/* ---------- terminal PIN ---------- */
+function showTerminalPin(){
   $('#homeBtn').style.visibility='hidden';
   view.innerHTML = `
-    <div class="result" style="padding-top:40px">
+    <div class="result" style="padding:30px 0 10px">
       <div class="tick" style="background:var(--panel2)">🔒</div>
       <div style="font-size:22px;font-weight:650">Terminal PIN</div>
       <p style="margin-bottom:14px">Enter it once on this phone.</p>
       <div class="dots" id="dots"></div>
-    </div>
-    <div class="keypad" style="margin-top:0">
-      ${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
-      <button data-k="del">⌫</button><button data-k="0">0</button>
-      <button data-k="ok" style="background:var(--accent);color:#0d0f12;font-weight:700">✓</button>
-    </div>`;
-  let entered = '';
-  const dots = () => { $('#dots').innerHTML = entered ? [...entered].map(()=>'<i></i>').join('') : '<i class="off"></i><i class="off"></i><i class="off"></i><i class="off"></i>' };
-  dots();
-  view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-    const k = b.dataset.k;
-    if (k === 'del') entered = entered.slice(0,-1);
-    else if (k === 'ok') { if (!entered) return; pin = entered; store.set('pin', pin); route(); return }
-    else if (entered.length < 12) entered += k;
-    dots();
-  });
+    </div>${keypad()}`;
+  bindPin(v => { pin = v; store.set('pin', pin); route() }, 12);
 }
 
-/* ---------- home ---------- */
+/* ---------- home: the terminal ---------- */
 async function showHome(){
-  view.innerHTML = '<div class="spin">Loading…</div>';
-  let r; try { r = await api('/api/cards') } catch { return }
-  if (!r.ok) { view.innerHTML = `<div class="empty">Couldn't load cards (${r.status}). Is the database connected?</div>`; return }
-  const cards = r.data.cards;
-  const total = cards.reduce((s,c)=>s+c.balance,0);
   view.innerHTML = `
-    <div class="hero">
-      <div class="label">All cards</div>
-      <div class="bal money"><small>${cards.length} card${cards.length===1?'':'s'} · total</small>${fmt(total)}</div>
+    <div class="actions" style="margin-top:4px">
+      <button class="big add" onclick="showEntry('add')"><span class="ic">＋</span>Add money</button>
+      <button class="big pay" onclick="showEntry('pay')"><span class="ic">－</span>Receive payment</button>
     </div>
     <h3>Cards</h3>
-    <div class="list">
-      ${cards.length ? cards.map(c=>`
-        <button class="row" onclick="go('${c.id}')">
-          <div><div>${esc(c.name)}</div><div class="sub">Tap the card, or open here</div></div>
-          <div class="money">${fmt(c.balance)}</div>
-        </button>`).join('') : '<div class="empty">No cards yet. Register your first NFC sticker below.</div>'}
-    </div>
+    <div class="list" id="cardList"><div class="empty">Loading…</div></div>
     <h3>New card</h3>
-    <div style="display:flex;gap:8px">
-      <input id="newName" placeholder="Name on card, e.g. Eino" maxlength="40">
+    <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px">
+      <input id="newName" placeholder="Name, e.g. Eino" maxlength="40" autocomplete="off">
+      <input id="newPin" placeholder="PIN" type="tel" inputmode="numeric" maxlength="6" autocomplete="off">
       <button class="btn" style="width:auto" id="newBtn">Add</button>
-    </div>`;
+    </div>
+    <div class="sub muted" style="font-size:13px;margin-top:6px">The card's PIN is 4–6 digits. The card owner types it when paying.</div>`;
   const add = async () => {
-    const name = $('#newName').value.trim(); if (!name) return;
-    const r = await api('/api/cards', { method:'POST', body: JSON.stringify({ name }) });
+    const name = $('#newName').value.trim(), cpin = $('#newPin').value.trim();
+    if (!name) return toast('Type a name');
+    if (!/^\d{4,6}$/.test(cpin)) return toast('PIN must be 4–6 digits');
+    const r = await api('/api/cards', { method:'POST', body: JSON.stringify({ name, pin: cpin }) });
     if (r.ok) showWrite(r.data.card); else toast(r.data.error || 'Failed');
   };
   $('#newBtn').onclick = add;
-  $('#newName').addEventListener('keydown', e => { if (e.key === 'Enter') add() });
+  $('#newPin').addEventListener('keydown', e => { if (e.key === 'Enter') add() });
+
+  let r; try { r = await api('/api/cards') } catch { return }
+  if (!r.ok) { $('#cardList').innerHTML = `<div class="empty">Couldn't load cards (${r.status}). Is the database connected?</div>`; return }
+  const cards = r.data.cards;
+  $('#cardList').innerHTML = cards.length ? cards.map(c=>`
+    <button class="row" onclick="showCard('${c.id}')">
+      <div><div>${esc(c.name)}</div><div class="sub">${c.locked?'<span class="warn">Locked – too many wrong PINs</span>':c.hasPin?'Card details':'<span class="warn">No PIN set</span>'}</div></div>
+      <div class="money">${fmt(c.balance)}</div>
+    </button>`).join('') : '<div class="empty">No cards yet. Register your first NFC sticker below.</div>';
 }
 
-function cardUrl(id){ return location.origin + '/?c=' + id }
-
-function showWrite(card){
-  const url = cardUrl(card.id);
+/* ---------- amount entry (no card yet) ---------- */
+function showEntry(type){
+  let cents = '', fromPreset = false;
+  const isAdd = type === 'add';
+  const color = isAdd ? 'var(--green)' : 'var(--red)';
+  $('#homeBtn').style.visibility = 'visible';
   view.innerHTML = `
-    <div class="hero"><div class="label">New card</div><div class="name">${esc(card.name)}</div></div>
-    <h3>Write this link to the NFC sticker</h3>
-    <div class="tagurl" id="url">${url}</div>
-    <button class="btn" id="copy">Copy link</button>
-    <ol style="margin-top:18px">
-      <li>Open the free <b>NFC Tools</b> app on your iPhone.</li>
-      <li><b>Write → Add a record → URL / URI</b>, paste the link.</li>
-      <li>Tap <b>Write</b> and hold the sticker to the top of the phone.</li>
-      <li>Done. From now on, tapping the card opens it here.</li>
-    </ol>
-    <div style="height:10px"></div>
-    <button class="btn ghost" onclick="go('${card.id}')">Open card now</button>`;
-  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast('Long-press the link to copy') } };
+    <div class="entry">
+      <span class="mode" style="color:${color};background:${isAdd?'rgba(61,220,132,.12)':'rgba(255,97,97,.12)'}">${isAdd?'Add money':'Receive payment'}</span>
+      <div class="amt money" id="amt">${fmt(0)}</div>
+    </div>
+    <div class="presets">${[1,2,5,10,20].map(e=>`<button data-p="${e*100}">${e} €</button>`).join('')}</div>
+    <div class="keypad">
+      ${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
+      <button data-k="00">00</button><button data-k="0">0</button><button data-k="del">⌫</button>
+    </div>
+    <button class="confirm" id="ok" style="background:${color}" disabled>Continue</button>`;
+  const render = () => {
+    const v = Number(cents || 0);
+    $('#amt').textContent = fmt(v);
+    $('#ok').disabled = v < 1;
+  };
+  view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (fromPreset) { cents = ''; fromPreset = false }
+    if (k === 'del') cents = cents.slice(0,-1);
+    else if (cents.length < 7) cents = (cents + k).replace(/^0+/, '');
+    render();
+  });
+  view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { cents = b.dataset.p; fromPreset = true; render() });
+  $('#ok').onclick = () => { store.del('result'); setPending(type, Number(cents)); showWaiting() };
 }
 
-/* ---------- card ---------- */
-async function showCard(id){
+/* ---------- waiting for the card ---------- */
+let waitTimer;
+function showWaiting(){
+  const p = getPending(); if (!p) return showHome();
+  const isAdd = p.type === 'add';
+  $('#homeBtn').style.visibility = 'hidden';
+  view.innerHTML = `
+    <div class="entry" style="padding-top:20px">
+      <span class="mode" style="color:${isAdd?'var(--green)':'var(--red)'};background:${isAdd?'rgba(61,220,132,.12)':'rgba(255,97,97,.12)'}">${isAdd?'Add money':'Receive payment'}</span>
+      <div class="amt money">${fmt(p.amount)}</div>
+    </div>
+    <div class="nfc" style="margin-top:30px">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.5a6 6 0 0 1 0 7"/><path d="M9.5 6a10 10 0 0 1 0 12"/><path d="M13 3.5a14 14 0 0 1 0 17"/><path d="M16.5 1.5a17 17 0 0 1 0 21" opacity=".5"/></svg>
+    </div>
+    <div class="center" style="font-size:20px;font-weight:650">Tap card</div>
+    <p class="center muted" style="margin:6px 0 30px">Hold the card to the top of the phone</p>
+    <button class="btn ghost" id="cancel">Cancel</button>
+    <div class="center" style="margin-top:10px"><button class="link" id="manual">No NFC? Choose card</button></div>
+    <div id="manualList"></div>`;
+  $('#cancel').onclick = () => { clearPending(); showHome() };
+  $('#manual').onclick = async () => {
+    const r = await api('/api/cards');
+    $('#manualList').innerHTML = `<div class="list" style="margin-top:10px">${r.data.cards.map(c=>
+      `<button class="row" onclick="go('${c.id}')"><div>${esc(c.name)}</div><div class="sub">›</div></button>`).join('') || '<div class="empty">No cards</div>'}</div>`;
+  };
+  clearTimeout(waitTimer);
+  waitTimer = setTimeout(() => { if (!cardId() && !getPending()) { toast('Timed out'); showHome() } }, p.expires - Date.now() + 100);
+}
+
+/* ---------- a card was tapped (page opened via ?c=ID) ---------- */
+async function tapped(id){
   view.innerHTML = '<div class="spin">Reading card…</div>';
   let r; try { r = await api('/api/card?id='+encodeURIComponent(id)) } catch { return }
   if (r.status === 404) {
     view.innerHTML = `<div class="result"><div class="tick" style="background:rgba(255,97,97,.15)">?</div>
       <div style="font-size:22px;font-weight:650">Unknown card</div><p>This card isn't registered (or was removed).</p>
-      <button class="btn" onclick="go()">All cards</button></div>`;
+      <button class="btn" onclick="go()">Terminal</button></div>`;
     return;
   }
   if (!r.ok) { view.innerHTML = `<div class="empty">Error ${r.status}</div>`; return }
-  const { card, tx } = r.data;
+  const p = getPending();
+  if (!p) return showCard(id, r.data);       // nothing waiting → just show the card
+  showCardPin(r.data.card, p);
+}
+
+function showCardPin(card, p){
+  const isAdd = p.type === 'add';
+  if (card.locked) {
+    view.innerHTML = `<div class="result"><div class="tick" style="background:rgba(255,97,97,.15);color:var(--red)">🔒</div>
+      <div style="font-size:22px;font-weight:650">Card locked</div><p>${esc(card.name)} – too many wrong PINs.<br>Set a new PIN from the card's details.</p>
+      <button class="btn" id="back">Back to terminal</button></div>`;
+    $('#back').onclick = () => go();
+    return;
+  }
+  view.innerHTML = `
+    <div class="entry" style="padding-top:6px">
+      <span class="mode" style="color:${isAdd?'var(--green)':'var(--red)'};background:${isAdd?'rgba(61,220,132,.12)':'rgba(255,97,97,.12)'}">${isAdd?'Add money':'Pay'}</span>
+      <div class="amt money" style="margin:12px 0 2px">${fmt(p.amount)}</div>
+      <div class="who">${esc(card.name)}</div>
+    </div>
+    <div class="center" style="margin:22px 0 6px;font-weight:600">${card.hasPin ? 'Enter card PIN' : 'No PIN on this card – press ✓'}</div>
+    <div class="dots" id="dots" style="margin-bottom:16px"></div>
+    ${keypad()}
+    <div class="center" style="margin-top:12px"><button class="link" id="cancel">Cancel</button></div>`;
+  $('#cancel').onclick = () => { clearPending(); go() };
+  const submit = async (cpin, reset) => {
+    view.querySelector('[data-k="ok"]').disabled = true;
+    let r; try { r = await api('/api/tx', { method:'POST', body: JSON.stringify({ id: card.id, type: p.type, amount: p.amount, pin: cpin }) }) } catch { return }
+    view.querySelector('[data-k="ok"]').disabled = false;
+    if (r.status === 403) {
+      beep(false); reset();
+      const d = $('#dots'); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake');
+      toast(`Wrong PIN – ${r.data.triesLeft} ${r.data.triesLeft===1?'try':'tries'} left`);
+      return;
+    }
+    if (r.status === 423) { clearPending(); return showCardPin({ ...card, locked: true }, p) }
+    const result = { ok: r.ok, status: r.status, type: p.type, amount: p.amount, name: card.name,
+                     balance: r.data.balance ?? card.balance, error: r.data.error || '', t: Date.now() };
+    clearPending();
+    store.set('result', JSON.stringify(result));   // tells the waiting tab
+    showResult(result, true);
+  };
+  if (card.hasPin) bindPin(submit);
+  else view.querySelector('[data-k="ok"]').onclick = () => submit('', () => {});
+}
+
+function showResult(res, sound){
+  if (sound) beep(res.ok);
+  const isAdd = res.type === 'add';
+  const title = res.ok ? (isAdd ? 'Money added' : 'Payment received')
+    : res.status === 402 ? 'Not enough money' : 'Failed';
+  view.innerHTML = `
+    <div class="result">
+      <div class="tick" style="background:${res.ok?'rgba(61,220,132,.15)':'rgba(255,97,97,.15)'};color:${res.ok?'var(--green)':'var(--red)'}">${res.ok?'✓':'✕'}</div>
+      <div style="font-size:20px;font-weight:650">${title}</div>
+      <div class="amt money" style="margin-top:8px;color:${res.ok?(isAdd?'var(--green)':'var(--text)'):'var(--muted)'}">${isAdd?'+':'−'}${fmt(res.amount)}</div>
+      <p>${esc(res.name)} · balance ${fmt(res.balance)}${!res.ok && res.status!==402 ? '<br>'+esc(res.error) : ''}</p>
+      <button class="btn" id="done">New transaction</button>
+    </div>`;
+  $('#done').onclick = () => { store.del('result'); go() };
+}
+
+/* ---------- card details (from list, or tapped with nothing pending) ---------- */
+async function showCard(id, data){
+  $('#homeBtn').style.visibility = 'visible';
+  if (!data) {
+    view.innerHTML = '<div class="spin">Loading…</div>';
+    let r; try { r = await api('/api/card?id='+encodeURIComponent(id)) } catch { return }
+    if (!r.ok) { view.innerHTML = `<div class="empty">Error ${r.status}</div>`; return }
+    data = r.data;
+  }
+  const { card, tx } = data;
   view.innerHTML = `
     <div class="hero">
       <div class="label">Card</div>
       <div class="name">${esc(card.name)}</div>
       <div class="bal money"><small>Balance</small>${fmt(card.balance)}</div>
-    </div>
-    <div class="actions">
-      <button class="big add" id="aAdd"><span class="ic">＋</span>Add money</button>
-      <button class="big pay" id="aPay"><span class="ic">－</span>Receive payment</button>
+      ${card.locked ? '<div class="warn" style="margin-top:8px">Locked – set a new PIN to unlock</div>' : !card.hasPin ? '<div class="warn" style="margin-top:8px">No PIN set</div>' : ''}
     </div>
     <h3>History</h3>
     <div class="list">
@@ -248,11 +401,11 @@ async function showCard(id){
         </div>`).join('') : '<div class="empty">No transactions yet.</div>'}
     </div>
     <div class="center" style="margin-top:22px">
+      <button class="link" id="setPin">${card.hasPin?'Change PIN':'Set PIN'}</button> ·
       <button class="link" id="showLink">Card link</button> ·
-      <button class="link" id="delCard" style="color:var(--red)">Remove card</button>
+      <button class="link" id="delCard" style="color:var(--red)">Remove</button>
     </div>`;
-  $('#aAdd').onclick = () => showEntry(card, 'add');
-  $('#aPay').onclick = () => showEntry(card, 'pay');
+  $('#setPin').onclick = () => showSetPin(card);
   $('#showLink').onclick = () => showWrite(card);
   $('#delCard').onclick = async () => {
     if (!confirm(`Remove ${card.name}? Balance ${fmt(card.balance)} and history will be deleted.`)) return;
@@ -260,61 +413,39 @@ async function showCard(id){
   };
 }
 
-/* ---------- amount entry ---------- */
-function showEntry(card, type){
-  let cents = '';
-  const isAdd = type === 'add';
-  const color = isAdd ? 'var(--green)' : 'var(--red)';
+function showSetPin(card){
   view.innerHTML = `
-    <div class="entry">
-      <span class="mode" style="color:${color};background:${isAdd?'rgba(61,220,132,.12)':'rgba(255,97,97,.12)'}">${isAdd?'Add money':'Receive payment'}</span>
-      <div class="amt money" id="amt">${fmt(0)}</div>
-      <div class="who">${esc(card.name)} · balance ${fmt(card.balance)}</div>
-    </div>
-    <div class="presets">${[1,2,5,10,20].map(e=>`<button data-p="${e*100}">${e} €</button>`).join('')}</div>
-    <div class="keypad">
-      ${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
-      <button data-k="00">00</button><button data-k="0">0</button><button data-k="del">⌫</button>
-    </div>
-    <button class="confirm" id="ok" style="background:${color}" disabled>Confirm</button>
+    <div class="result" style="padding:30px 0 10px">
+      <div style="font-size:22px;font-weight:650">New PIN for ${esc(card.name)}</div>
+      <p style="margin-bottom:14px">4–6 digits</p>
+      <div class="dots" id="dots"></div>
+    </div>${keypad()}
     <div class="center" style="margin-top:12px"><button class="link" id="cancel">Cancel</button></div>`;
-  const render = () => {
-    const v = Number(cents || 0);
-    $('#amt').textContent = fmt(v);
-    $('#ok').disabled = v < 1;
-    $('#ok').textContent = v < 1 ? 'Confirm' : `${isAdd?'Add':'Charge'} ${fmt(v)}`;
-  };
-  view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-    const k = b.dataset.k;
-    if (k === 'del') cents = cents.slice(0,-1);
-    else if (cents.length < 7) cents = (cents + k).replace(/^0+/, '');
-    render();
-  });
-  view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { cents = b.dataset.p; render() });
   $('#cancel').onclick = () => showCard(card.id);
-  $('#ok').onclick = async () => {
-    const amount = Number(cents);
-    $('#ok').disabled = true; $('#ok').textContent = 'Processing…';
-    let r; try { r = await api('/api/tx', { method:'POST', body: JSON.stringify({ id: card.id, type, amount }) }) } catch { return }
-    showResult(card, type, amount, r);
-  };
+  bindPin(async v => {
+    const r = await api('/api/pin', { method:'POST', body: JSON.stringify({ id: card.id, pin: v }) });
+    if (r.ok) { toast('PIN saved'); showCard(card.id) } else toast(r.data.error || 'Failed');
+  });
 }
 
-function showResult(card, type, amount, r){
-  const ok = r.ok;
-  beep(ok);
-  const isAdd = type === 'add';
-  const title = ok ? (isAdd ? 'Money added' : 'Payment received')
-    : r.status === 402 ? 'Not enough money' : 'Failed';
+function cardUrl(id){ return location.origin + '/?c=' + id }
+
+function showWrite(card){
+  const url = cardUrl(card.id);
+  $('#homeBtn').style.visibility = 'visible';
   view.innerHTML = `
-    <div class="result">
-      <div class="tick" style="background:${ok?'rgba(61,220,132,.15)':'rgba(255,97,97,.15)'};color:${ok?'var(--green)':'var(--red)'}">${ok?'✓':'✕'}</div>
-      <div style="font-size:20px;font-weight:650">${title}</div>
-      <div class="amt money" style="margin-top:8px;color:${ok?(isAdd?'var(--green)':'var(--text)'):'var(--muted)'}">${isAdd?'+':'−'}${fmt(amount)}</div>
-      <p>${esc(card.name)} · balance ${fmt(r.data.balance ?? card.balance)}${!ok && r.status!==402 ? '<br>'+esc(r.data.error||'') : ''}</p>
-      <button class="btn" id="done">Done</button>
-    </div>`;
-  $('#done').onclick = () => showCard(card.id);
+    <div class="hero"><div class="label">Card</div><div class="name">${esc(card.name)}</div></div>
+    <h3>Write this link to the NFC sticker</h3>
+    <div class="tagurl">${url}</div>
+    <button class="btn" id="copy">Copy link</button>
+    <ol style="margin-top:18px">
+      <li>Open the free <b>NFC Tools</b> app on your iPhone.</li>
+      <li><b>Write → Add a record → URL / URI</b>, paste the link.</li>
+      <li>Tap <b>Write</b> and hold the sticker to the top of the phone.</li>
+    </ol>
+    <div style="height:10px"></div>
+    <button class="btn ghost" onclick="go()">Done</button>`;
+  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast('Long-press the link to copy') } };
 }
 
 route();
