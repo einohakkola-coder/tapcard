@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0d0f12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Tap Terminal</title>
+<style>
+:root{--bg:#0d0f12;--panel:#171a1f;--panel2:#1e2229;--line:#2a2f37;--text:#f2f4f7;--muted:#8a919c;--green:#3ddc84;--red:#ff6161;--accent:#ffd166}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif}
+body{min-height:100dvh;padding:calc(env(safe-area-inset-top) + 4px) 16px calc(env(safe-area-inset-bottom) + 20px);-webkit-user-select:none;user-select:none}
+.app{max-width:460px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 0 14px}
+.brand{font-weight:700;letter-spacing:.14em;text-transform:uppercase;font-size:12px;color:var(--muted)}
+.brand b{color:var(--accent)}
+button{font:inherit;color:inherit;border:0;cursor:pointer;background:none}
+.link{color:var(--muted);font-size:14px;padding:6px 2px}
+input{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:14px 16px;width:100%;outline:none;-webkit-user-select:text;user-select:text}
+input:focus{border-color:var(--accent)}
+.money{font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+
+/* card hero */
+.hero{background:radial-gradient(120% 140% at 0% 0%,#2b3240 0%,#171b22 55%,#12151a 100%);border:1px solid var(--line);border-radius:24px;padding:22px 22px 20px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;right:-30px;top:-30px;width:140px;height:140px;border-radius:50%;border:2px solid rgba(255,209,102,.12);box-shadow:0 0 0 18px rgba(255,209,102,.05),0 0 0 36px rgba(255,209,102,.03)}
+.hero .label{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.hero .name{font-size:22px;font-weight:650;margin-top:2px}
+.hero .bal{font-size:48px;font-weight:750;margin-top:14px}
+.hero .bal small{display:block;font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 24px}
+.big{border-radius:20px;padding:22px 12px;font-size:17px;font-weight:650;display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .08s}
+.big:active{transform:scale(.97)}
+.big .ic{font-size:30px;line-height:1;font-weight:400}
+.add{background:rgba(61,220,132,.12);color:var(--green);border:1px solid rgba(61,220,132,.3)}
+.pay{background:rgba(255,97,97,.12);color:var(--red);border:1px solid rgba(255,97,97,.3)}
+
+h3{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.12em;margin:22px 0 8px;font-weight:600}
+.list{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.row{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-top:1px solid var(--line);gap:12px;width:100%;text-align:left}
+.row:first-child{border-top:0}
+.row .sub{font-size:13px;color:var(--muted)}
+.plus{color:var(--green)} .minus{color:var(--red)}
+.empty{padding:18px 16px;color:var(--muted);font-size:14px}
+
+/* amount entry */
+.entry{text-align:center;padding:8px 0 4px}
+.entry .mode{display:inline-block;font-size:13px;font-weight:650;letter-spacing:.1em;text-transform:uppercase;padding:6px 12px;border-radius:99px}
+.entry .amt{font-size:60px;font-weight:750;margin:18px 0 4px}
+.entry .who{color:var(--muted);font-size:15px}
+.presets{display:flex;gap:8px;justify-content:center;margin:16px 0 10px;flex-wrap:wrap}
+.presets button{background:var(--panel2);border:1px solid var(--line);border-radius:99px;padding:8px 14px;font-size:15px}
+.keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.keypad button{background:var(--panel);border:1px solid var(--line);border-radius:16px;font-size:26px;padding:16px 0;font-weight:500}
+.keypad button:active{background:var(--panel2)}
+.confirm{width:100%;margin-top:14px;padding:20px;border-radius:18px;font-size:18px;font-weight:700;color:#0d0f12}
+.confirm:disabled{opacity:.35}
+.btn{background:var(--accent);color:#0d0f12;border-radius:14px;padding:14px 18px;font-weight:650;width:100%}
+.btn.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
+
+/* result */
+.result{text-align:center;padding:60px 0 20px}
+.tick{width:110px;height:110px;border-radius:50%;margin:0 auto 24px;display:grid;place-items:center;font-size:54px;animation:pop .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+.result .amt{font-size:44px;font-weight:750}
+.result p{color:var(--muted);margin:8px 0 34px}
+
+.tagurl{font:13px ui-monospace,Menlo,monospace;background:var(--panel2);border:1px dashed var(--line);border-radius:12px;padding:12px;word-break:break-all;margin:10px 0;-webkit-user-select:all;user-select:all}
+ol{padding-left:20px;color:var(--muted);font-size:14px} ol li{margin:4px 0} ol b{color:var(--text)}
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 24px);transform:translateX(-50%);background:#2b313b;padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.center{text-align:center}
+.muted{color:var(--muted)}
+.spin{padding:80px 0;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">Tap <b>Terminal</b></div>
+    <button class="link" id="homeBtn" onclick="go()">All cards</button>
+  </header>
+  <main id="view"><div class="spin">Loading…</div></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const view = $('#view');
+const eur = new Intl.NumberFormat('fi-FI', { style: 'currency', currency: 'EUR' });
+const fmt = c => eur.format((Number(c) || 0) / 100);
+const esc = s => String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const store = {
+  get(k){ try { return localStorage.getItem(k) } catch { return null } },
+  set(k,v){ try { localStorage.setItem(k,v) } catch {} },
+  del(k){ try { localStorage.removeItem(k) } catch {} }
+};
+let pin = store.get('pin') || '';
+
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800) }
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-pin': pin, ...(opts.headers||{}) } });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { store.del('pin'); pin=''; showPin(); throw new Error('pin'); }
+  return { ok: res.ok, status: res.status, data };
+}
+
+/* ---------- sound ---------- */
+let ac;
+function beep(ok) {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const notes = ok ? [[880,0],[1320,.11]] : [[220,0],[180,.16]];
+    for (const [f, t] of notes) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = ok ? 'sine' : 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(.0001, ac.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(.25, ac.currentTime + t + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + t + .14);
+      o.connect(g).connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + .16);
+    }
+  } catch {}
+}
+
+/* ---------- routing ---------- */
+function cardId(){ return new URLSearchParams(location.search).get('c') }
+function go(id){ history.pushState(null,'', id ? '/?c='+encodeURIComponent(id) : '/'); route() }
+window.addEventListener('popstate', route);
+function route(){ const id = cardId(); $('#homeBtn').style.visibility = id ? 'visible' : 'hidden'; id ? showCard(id) : showHome() }
+
+/* ---------- PIN ---------- */
+function showPin(){
+  $('#homeBtn').style.visibility='hidden';
+  view.innerHTML = `
+    <div class="result" style="padding-top:40px">
+      <div class="tick" style="background:var(--panel2)">🔒</div>
+      <div style="font-size:22px;font-weight:650">Terminal PIN</div>
+      <p>Enter it once on this phone.</p>
+      <input id="pinIn" type="password" inputmode="numeric" autocomplete="off" style="text-align:center;font-size:24px;letter-spacing:.3em">
+      <div style="height:12px"></div>
+      <button class="btn" id="pinGo">Unlock</button>
+    </div>`;
+  const go2 = () => { pin = $('#pinIn').value.trim(); store.set('pin', pin); route() };
+  $('#pinGo').onclick = go2;
+  $('#pinIn').onkeydown = e => e.key === 'Enter' && go2();
+  $('#pinIn').focus();
+}
+
+/* ---------- home ---------- */
+async function showHome(){
+  view.innerHTML = '<div class="spin">Loading…</div>';
+  let r; try { r = await api('/api/cards') } catch { return }
+  if (!r.ok) { view.innerHTML = `<div class="empty">Couldn't load cards (${r.status}). Is the database connected?</div>`; return }
+  const cards = r.data.cards;
+  const total = cards.reduce((s,c)=>s+c.balance,0);
+  view.innerHTML = `
+    <div class="hero">
+      <div class="label">All cards</div>
+      <div class="bal money"><small>${cards.length} card${cards.length===1?'':'s'} · total</small>${fmt(total)}</div>
+    </div>
+    <h3>Cards</h3>
+    <div class="list">
+      ${cards.length ? cards.map(c=>`
+        <button class="row" onclick="go('${c.id}')">
+          <div><div>${esc(c.name)}</div><div class="sub">Tap the card, or open here</div></div>
+          <div class="money">${fmt(c.balance)}</div>
+        </button>`).join('') : '<div class="empty">No cards yet. Register your first NFC sticker below.</div>'}
+    </div>
+    <h3>New card</h3>
+    <div style="display:flex;gap:8px">
+      <input id="newName" placeholder="Name on card, e.g. Eino" maxlength="40">
+      <button class="btn" style="width:auto" id="newBtn">Add</button>
+    </div>`;
+  const add = async () => {
+    const name = $('#newName').value.trim(); if (!name) return;
+    const r = await api('/api/cards', { method:'POST', body: JSON.stringify({ name }) });
+    if (r.ok) showWrite(r.data.card); else toast(r.data.error || 'Failed');
+  };
+  $('#newBtn').onclick = add;
+  $('#newName').onkeydown = e => e.key === 'Enter' && add();
+}
+
+function cardUrl(id){ return location.origin + '/?c=' + id }
+
+function showWrite(card){
+  const url = cardUrl(card.id);
+  view.innerHTML = `
+    <div class="hero"><div class="label">New card</div><div class="name">${esc(card.name)}</div></div>
+    <h3>Write this link to the NFC sticker</h3>
+    <div class="tagurl" id="url">${url}</div>
+    <button class="btn" id="copy">Copy link</button>
+    <ol style="margin-top:18px">
+      <li>Open the free <b>NFC Tools</b> app on your iPhone.</li>
+      <li><b>Write → Add a record → URL / URI</b>, paste the link.</li>
+      <li>Tap <b>Write</b> and hold the sticker to the top of the phone.</li>
+      <li>Done. From now on, tapping the card opens it here.</li>
+    </ol>
+    <div style="height:10px"></div>
+    <button class="btn ghost" onclick="go('${card.id}')">Open card now</button>`;
+  $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('Link copied') } catch { toast('Long-press the link to copy') } };
+}
+
+/* ---------- card ---------- */
+async function showCard(id){
+  view.innerHTML = '<div class="spin">Reading card…</div>';
+  let r; try { r = await api('/api/card?id='+encodeURIComponent(id)) } catch { return }
+  if (r.status === 404) {
+    view.innerHTML = `<div class="result"><div class="tick" style="background:rgba(255,97,97,.15)">?</div>
+      <div style="font-size:22px;font-weight:650">Unknown card</div><p>This card isn't registered (or was removed).</p>
+      <button class="btn" onclick="go()">All cards</button></div>`;
+    return;
+  }
+  if (!r.ok) { view.innerHTML = `<div class="empty">Error ${r.status}</div>`; return }
+  const { card, tx } = r.data;
+  view.innerHTML = `
+    <div class="hero">
+      <div class="label">Card</div>
+      <div class="name">${esc(card.name)}</div>
+      <div class="bal money"><small>Balance</small>${fmt(card.balance)}</div>
+    </div>
+    <div class="actions">
+      <button class="big add" id="aAdd"><span class="ic">＋</span>Add money</button>
+      <button class="big pay" id="aPay"><span class="ic">－</span>Receive payment</button>
+    </div>
+    <h3>History</h3>
+    <div class="list">
+      ${tx.length ? tx.map(t=>`
+        <div class="row">
+          <div><div>${t.type==='add'?'Money added':'Payment'}${t.note?' · '+esc(t.note):''}</div>
+          <div class="sub">${new Date(t.t).toLocaleString('fi-FI',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'})}</div></div>
+          <div class="money ${t.type==='add'?'plus':'minus'}">${t.type==='add'?'+':'−'}${fmt(t.amount)}</div>
+        </div>`).join('') : '<div class="empty">No transactions yet.</div>'}
+    </div>
+    <div class="center" style="margin-top:22px">
+      <button class="link" id="showLink">Card link</button> ·
+      <button class="link" id="delCard" style="color:var(--red)">Remove card</button>
+    </div>`;
+  $('#aAdd').onclick = () => showEntry(card, 'add');
+  $('#aPay').onclick = () => showEntry(card, 'pay');
+  $('#showLink').onclick = () => showWrite(card);
+  $('#delCard').onclick = async () => {
+    if (!confirm(`Remove ${card.name}? Balance ${fmt(card.balance)} and history will be deleted.`)) return;
+    await api('/api/cards?id='+encodeURIComponent(card.id), { method:'DELETE' }); go();
+  };
+}
+
+/* ---------- amount entry ---------- */
+function showEntry(card, type){
+  let cents = '';
+  const isAdd = type === 'add';
+  const color = isAdd ? 'var(--green)' : 'var(--red)';
+  view.innerHTML = `
+    <div class="entry">
+      <span class="mode" style="color:${color};background:${isAdd?'rgba(61,220,132,.12)':'rgba(255,97,97,.12)'}">${isAdd?'Add money':'Receive payment'}</span>
+      <div class="amt money" id="amt">${fmt(0)}</div>
+      <div class="who">${esc(card.name)} · balance ${fmt(card.balance)}</div>
+    </div>
+    <div class="presets">${[1,2,5,10,20].map(e=>`<button data-p="${e*100}">${e} €</button>`).join('')}</div>
+    <div class="keypad">
+      ${[1,2,3,4,5,6,7,8,9].map(n=>`<button data-k="${n}">${n}</button>`).join('')}
+      <button data-k="00">00</button><button data-k="0">0</button><button data-k="del">⌫</button>
+    </div>
+    <button class="confirm" id="ok" style="background:${color}" disabled>Confirm</button>
+    <div class="center" style="margin-top:12px"><button class="link" id="cancel">Cancel</button></div>`;
+  const render = () => {
+    const v = Number(cents || 0);
+    $('#amt').textContent = fmt(v);
+    $('#ok').disabled = v < 1;
+    $('#ok').textContent = v < 1 ? 'Confirm' : `${isAdd?'Add':'Charge'} ${fmt(v)}`;
+  };
+  view.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'del') cents = cents.slice(0,-1);
+    else if (cents.length < 7) cents = (cents + k).replace(/^0+/, '');
+    render();
+  });
+  view.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { cents = b.dataset.p; render() });
+  $('#cancel').onclick = () => showCard(card.id);
+  $('#ok').onclick = async () => {
+    const amount = Number(cents);
+    $('#ok').disabled = true; $('#ok').textContent = 'Processing…';
+    let r; try { r = await api('/api/tx', { method:'POST', body: JSON.stringify({ id: card.id, type, amount }) }) } catch { return }
+    showResult(card, type, amount, r);
+  };
+}
+
+function showResult(card, type, amount, r){
+  const ok = r.ok;
+  beep(ok);
+  const isAdd = type === 'add';
+  const title = ok ? (isAdd ? 'Money added' : 'Payment received')
+    : r.status === 402 ? 'Not enough money' : 'Failed';
+  view.innerHTML = `
+    <div class="result">
+      <div class="tick" style="background:${ok?'rgba(61,220,132,.15)':'rgba(255,97,97,.15)'};color:${ok?'var(--green)':'var(--red)'}">${ok?'✓':'✕'}</div>
+      <div style="font-size:20px;font-weight:650">${title}</div>
+      <div class="amt money" style="margin-top:8px;color:${ok?(isAdd?'var(--green)':'var(--text)'):'var(--muted)'}">${isAdd?'+':'−'}${fmt(amount)}</div>
+      <p>${esc(card.name)} · balance ${fmt(r.data.balance ?? card.balance)}${!ok && r.status!==402 ? '<br>'+esc(r.data.error||'') : ''}</p>
+      <button class="btn" id="done">Done</button>
+    </div>`;
+  $('#done').onclick = () => showCard(card.id);
+}
+
+route();
+</script>
+</body>
+</html>
